@@ -558,7 +558,7 @@ export default function LandingPage() {
                             <span className="tech-badge">Node.js</span>
                             <span className="tech-badge">Firebase</span>
                             <span className="tech-badge">MongoDB</span>
-                            <span className="tech-badge">Socket.io</span>
+                            <span className="tech-badge">Express</span>
                         </div>
                     </div>
                 </section>

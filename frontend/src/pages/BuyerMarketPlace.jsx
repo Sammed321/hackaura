@@ -1,13 +1,10 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { io } from 'socket.io-client';
 import './dashboards.css';
 import './BuyerMarketPlace.css';
 import {
   IconCart, IconSearch, IconHeart, IconTag, IconLeaf, IconWheat,
   IconUser, IconSmartphone, IconBuilding, IconBanknote, IconTruck
 } from './Icons';
-
-const socket = io("http://localhost:5000");
 
 const CATEGORIES = ['All', 'Vegetables', 'Fruits', 'Grains', 'Dairy', 'Spices'];
 
@@ -39,40 +36,51 @@ export default function BuyerMarketplace() {
   const [paymentSuccess, setPaymentSuccess] = useState(false);
 
   useEffect(() => {
+    fetchProducts();
+    
+    // Poll for new products every 5 seconds
+    const interval = setInterval(fetchProducts, 5000);
+    
+    return () => clearInterval(interval);
+  }, []);
+
+  const fetchProducts = () => {
     fetch("http://localhost:5000/api/products")
       .then(res => res.json())
       .then(data => {
-        setProducts(data);
+        if (data.success && Array.isArray(data.products)) {
+          setProducts(data.products);
+        } else {
+          setProducts([]);
+        }
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => {
+        setLoading(false);
+        setProducts([]);
+      });
+  };
 
-    socket.on('product_added', (newProduct) => {
-      setProducts((prev) => [newProduct, ...prev]);
-    });
-
-    return () => socket.off('product_added');
-  }, []);
   const filteredProducts = useMemo(() => {
     let result = [...products];
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       result = result.filter(
-        p => p.name?.toLowerCase().includes(q) || p.farmerName?.toLowerCase().includes(q)
+        p => p.productName?.toLowerCase().includes(q) || p.farmerName?.toLowerCase().includes(q)
       );
     }
     if (activeCategory !== 'All') {
       result = result.filter(p => p.category?.toLowerCase() === activeCategory.toLowerCase());
     }
-    if (sortBy === 'price-low') result.sort((a, b) => (a.price || 0) - (b.price || 0));
-    else if (sortBy === 'price-high') result.sort((a, b) => (b.price || 0) - (a.price || 0));
-    else if (sortBy === 'name') result.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    if (sortBy === 'price-low') result.sort((a, b) => (a.pricePerUnit || 0) - (b.pricePerUnit || 0));
+    else if (sortBy === 'price-high') result.sort((a, b) => (b.pricePerUnit || 0) - (a.pricePerUnit || 0));
+    else if (sortBy === 'name') result.sort((a, b) => (a.productName || '').localeCompare(b.productName || ''));
     return result;
   }, [products, searchQuery, activeCategory, sortBy]);
 
   // Cart helpers
   const cartCount = useMemo(() => cart.reduce((s, i) => s + i.qty, 0), [cart]);
-  const cartTotal = useMemo(() => cart.reduce((s, i) => s + i.qty * (i.price || 0), 0), [cart]);
+  const cartTotal = useMemo(() => cart.reduce((s, i) => s + i.qty * (i.pricePerUnit || 0), 0), [cart]);
 
   const addToCart = useCallback((product) => {
     setCart(prev => {
@@ -230,13 +238,13 @@ export default function BuyerMarketplace() {
               className={`buyer-product-card ${addedFlash === product.id ? 'card-added-flash' : ''}`}
               style={{ animationDelay: `${index * 0.06}s` }}
             >
-              <div className="buyer-card-image" style={product.image ? { backgroundImage: `url(${product.image})` } : {}}>
-                {!product.image && <span className="buyer-card-placeholder-icon"><IconLeaf size={40} /></span>}
-                <span className="buyer-price-badge">&#8377;{product.price}/kg</span>
+              <div className="buyer-card-image" style={product.imageUrl ? { backgroundImage: `url(${product.imageUrl})` } : {}}>
+                {!product.imageUrl && <span className="buyer-card-placeholder-icon"><IconLeaf size={40} /></span>}
+                <span className="buyer-price-badge">&#8377;{product.pricePerUnit}/{product.unit || 'kg'}</span>
               </div>
 
               <div className="buyer-card-body">
-                <h3>{product.name}</h3>
+                <h3>{product.productName}</h3>
                 <div className="buyer-card-meta">
                   <IconUser size={15} className="meta-icon" />
                   Sold by {product.farmerName || 'Local Farmer'}
@@ -288,10 +296,10 @@ export default function BuyerMarketplace() {
                 <div className="cart-items">
                   {cart.map(item => (
                     <div className="cart-item" key={item.id}>
-                      <div className="cart-item-thumb" style={item.image ? { backgroundImage: `url(${item.image})` } : { background: '#e2e8f0' }} />
+                      <div className="cart-item-thumb" style={item.imageUrl ? { backgroundImage: `url(${item.imageUrl})` } : { background: '#e2e8f0' }} />
                       <div className="cart-item-info">
-                        <div className="cart-item-name">{item.name}</div>
-                        <div className="cart-item-price">&#8377;{item.price}/kg</div>
+                        <div className="cart-item-name">{item.productName}</div>
+                        <div className="cart-item-price">&#8377;{item.pricePerUnit}/{item.unit || 'kg'}</div>
                       </div>
                       <div className="cart-item-qty">
                         <button onClick={() => updateQty(item.id, -1)}>&#8722;</button>
@@ -332,8 +340,8 @@ export default function BuyerMarketplace() {
               <h4>Order Summary</h4>
               {cart.map(item => (
                 <div className="order-row" key={item.id}>
-                  <span>{item.name} &times; {item.qty}</span>
-                  <span>&#8377;{(item.price * item.qty).toFixed(2)}</span>
+                  <span>{item.productName} &times; {item.qty}</span>
+                  <span>&#8377;{(item.pricePerUnit * item.qty).toFixed(2)}</span>
                 </div>
               ))}
               <div className="order-row order-total-row">

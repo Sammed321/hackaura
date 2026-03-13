@@ -9,111 +9,182 @@ import {
   IconEdit, IconTrash, IconRocket, IconPlus, IconX
 } from './Icons';
 import { GoogleGenerativeAI } from "@google/generative-ai";
+
 export default function FarmerDashboard() {
   const navigate = useNavigate();
   const userName = localStorage.getItem('userName') || 'Farmer';
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [products, setProducts] = useState([]);
-
-  useEffect(() => {
-    fetchProducts();
-  }, []);
-  // 1. Inside your component, add this new state
   const [selectedFile, setSelectedFile] = useState(null);
-
-  // 2. Update your handleAddProduct function
-  const handleAddProduct = async (e) => {
-    e.preventDefault();
-    if (!newProduct.name || !newProduct.price || !newProduct.harvestDate) return;
-
-    // Create FormData to handle the file upload
-    const formData = new FormData();
-    formData.append('name', newProduct.name);
-    formData.append('price', newProduct.price);
-    formData.append('harvestDate', newProduct.harvestDate);
-    formData.append('farmerName', userName);
-    formData.append('category', newProduct.category);
-    // Attach the physical file if selected, otherwise fallback to the URL string
-    if (selectedFile) {
-      formData.append('imageFile', selectedFile);
-    } else {
-      formData.append('image', newProduct.image || "https://images.unsplash.com/photo-1595856720815-cc96f7c9ebdf?w=500&q=80");
-    }
-
-    try {
-      const response = await fetch("http://localhost:5000/api/products", {
-        method: "POST",
-        // IMPORTANT: Do not set 'Content-Type' headers; the browser does it automatically for FormData
-        body: formData
-      });
-
-      const data = await response.json();
-      if (response.ok) {
-        setProducts([data, ...products]);
-        setNewProduct({ name: '', price: '', harvestDate: '', image: '' });
-        setSelectedFile(null); // Clear the file after success
-        setShowAddForm(false);
-      }
-    } catch (error) {
-      console.error("Error adding product:", error);
-    }
-  };
-  const fetchProducts = async () => {
-    try {
-      const response = await fetch("http://localhost:5000/api/products");
-      const data = await response.json();
-      setProducts(data);
-    } catch (error) {
-      console.error("Error fetching products:", error);
-    }
-  };
-
+  const [editingProduct, setEditingProduct] = useState(null);
   const [newProduct, setNewProduct] = useState({
     name: '',
     price: '',
     harvestDate: '',
     image: '',
-    category: 'Vegetables' // Set a default
+    category: 'Vegetables'
   });
 
-  const handleLogout = () => {
-    auth.signOut().then(() => {
-      localStorage.clear();
-      navigate('/auth');
-    });
+  // Chatbot states
+  const chatEndRef = useRef(null);
+  const [chatInput, setChatInput] = useState("");
+  const [isTyping, setIsTyping] = useState(false);
+  const [messages, setMessages] = useState([
+    { role: 'bot', text: 'Hello! I am your MandiConnect AI Assistant. How can I help with your harvest today?' }
+  ]);
+
+  useEffect(() => {
+    fetchProducts();
+  }, []);
+
+  useEffect(() => {
+    if (chatEndRef.current) {
+      chatEndRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages]);
+
+  const fetchProducts = async () => {
+    try {
+      const response = await fetch("http://localhost:5000/api/products");
+      const data = await response.json();
+      if (data.success && Array.isArray(data.products)) {
+        setProducts(data.products);
+      } else {
+        setProducts([]);
+      }
+    } catch (error) {
+      console.error("Error fetching products:", error);
+      setProducts([]);
+    }
   };
 
-  // const handleAddProduct = async (e) => {
-  //   e.preventDefault();
-  //   if (!newProduct.name || !newProduct.price || !newProduct.harvestDate) return;
+  const handleAddProduct = async (e) => {
+    e.preventDefault();
+    if (!newProduct.name || !newProduct.price || !newProduct.harvestDate) return;
 
-  //   const fallbackImage = "https://images.unsplash.com/photo-1595856720815-cc96f7c9ebdf?w=500&q=80";
-  //   const productPayload = {
-  //     ...newProduct,
-  //     image: newProduct.image || fallbackImage,
-  //     farmerName: userName
-  //   };
+    const formData = new FormData();
+    formData.append('productName', newProduct.name);
+    formData.append('pricePerUnit', newProduct.price);
+    formData.append('farmerName', userName);
+    formData.append('category', newProduct.category);
+    formData.append('quantity', 100); // Default quantity
+    formData.append('unit', 'kg'); // Default unit
+    formData.append('location', 'Local Farm'); // Default location
+    formData.append('contactNumber', localStorage.getItem('userPhone') || '0000000000');
+    formData.append('description', `Harvested on ${newProduct.harvestDate}`);
 
-  //   try {
-  //     const response = await fetch("http://localhost:5000/api/products", {
-  //       method: "POST",
-  //       headers: { "Content-Type": "application/json" },
-  //       body: JSON.stringify(productPayload)
-  //     });
-  //     const data = await response.json();
-  //     if (response.ok) {
-  //       setProducts([data, ...products]);
-  //       setNewProduct({ name: '', price: '', harvestDate: '', image: '' });
-  //       setShowAddForm(false);
-  //     }
-  //   } catch (error) {
-  //     console.error("Error adding product:", error);
-  //   }
-  // };
+    if (selectedFile) {
+      formData.append('productImage', selectedFile);
+    } else if (newProduct.image) {
+      formData.append('imageUrl', newProduct.image);
+    }
+
+    try {
+      const response = await fetch("http://localhost:5000/api/products/add", {
+        method: "POST",
+        body: formData
+      });
+
+      const data = await response.json();
+      if (response.ok) {
+        fetchProducts(); // Refresh the list
+        setNewProduct({ name: '', price: '', harvestDate: '', image: '', category: 'Vegetables' });
+        setSelectedFile(null);
+        setShowAddForm(false);
+      } else {
+        console.error("Error adding product:", data.message);
+        alert(data.message || "Failed to add product");
+      }
+    } catch (error) {
+      console.error("Error adding product:", error);
+      alert("Failed to add product. Please try again.");
+    }
+  };
 
   const handleDeleteProduct = async (id) => {
-    setProducts(products.filter(p => p.id !== id));
+    if (!confirm('Are you sure you want to delete this product?')) return;
+    
+    try {
+      const response = await fetch(`http://localhost:5000/api/products/${id}`, {
+        method: 'DELETE'
+      });
+
+      const data = await response.json();
+      if (response.ok) {
+        // Remove from local state
+        setProducts(products.filter(p => p.id !== id));
+        alert('Product deleted successfully');
+      } else {
+        alert(data.message || 'Failed to delete product');
+      }
+    } catch (error) {
+      console.error('Error deleting product:', error);
+      alert('Failed to delete product. Please try again.');
+    }
+  };
+
+  const handleEditProduct = (product) => {
+    setEditingProduct(product);
+    setNewProduct({
+      name: product.productName,
+      price: product.pricePerUnit,
+      harvestDate: product.createdAt ? new Date(product.createdAt).toISOString().split('T')[0] : '',
+      image: product.imageUrl || '',
+      category: product.category
+    });
+    setShowAddForm(true);
+  };
+
+  const handleUpdateProduct = async (e) => {
+    e.preventDefault();
+    if (!newProduct.name || !newProduct.price) return;
+
+    const formData = new FormData();
+    formData.append('productName', newProduct.name);
+    formData.append('pricePerUnit', newProduct.price);
+    formData.append('farmerName', userName);
+    formData.append('category', newProduct.category);
+    formData.append('quantity', 100);
+    formData.append('unit', 'kg');
+    formData.append('location', 'Local Farm');
+    formData.append('contactNumber', localStorage.getItem('userPhone') || '0000000000');
+    formData.append('description', `Updated on ${new Date().toLocaleDateString()}`);
+
+    if (selectedFile) {
+      formData.append('productImage', selectedFile);
+    } else if (newProduct.image) {
+      formData.append('imageUrl', newProduct.image);
+    }
+
+    try {
+      const response = await fetch(`http://localhost:5000/api/products/${editingProduct.id}`, {
+        method: 'PUT',
+        body: formData
+      });
+
+      const data = await response.json();
+      if (response.ok) {
+        fetchProducts();
+        setNewProduct({ name: '', price: '', harvestDate: '', image: '', category: 'Vegetables' });
+        setSelectedFile(null);
+        setShowAddForm(false);
+        setEditingProduct(null);
+        alert('Product updated successfully');
+      } else {
+        alert(data.message || 'Failed to update product');
+      }
+    } catch (error) {
+      console.error('Error updating product:', error);
+      alert('Failed to update product. Please try again.');
+    }
+  };
+
+  const handleCancelEdit = () => {
+    setEditingProduct(null);
+    setNewProduct({ name: '', price: '', harvestDate: '', image: '', category: 'Vegetables' });
+    setSelectedFile(null);
+    setShowAddForm(false);
   };
 
   const handleImageError = (e) => {
@@ -122,20 +193,17 @@ export default function FarmerDashboard() {
     e.target.style.display = 'none';
     e.target.parentElement.classList.add('img-fallback');
   };
-  // --- CHATBOT STATES & REFS ---
-  const chatEndRef = useRef(null);
-  const [chatInput, setChatInput] = useState("");
-  const [isTyping, setIsTyping] = useState(false);
-  const [messages, setMessages] = useState([
-    { role: 'bot', text: 'Hello! I am your MandiConnect AI Assistant. How can I help with your harvest today?' }
-  ]);
 
-  // Auto-scroll logic: Keeps the latest message in view [cite: 31]
-  useEffect(() => {
-    if (chatEndRef.current) {
-      chatEndRef.current.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [messages]);
+  const handleLogout = () => {
+    auth.signOut().then(() => {
+      localStorage.clear();
+      navigate('/auth');
+    }).catch((error) => {
+      console.error("Logout error:", error);
+      localStorage.clear();
+      navigate('/auth');
+    });
+  };
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
@@ -148,7 +216,7 @@ export default function FarmerDashboard() {
     setIsTyping(true);
 
     try {
-      const genAI = new GoogleGenerativeAI("geminikey");
+      const genAI = new GoogleGenerativeAI("AIzaSyBqL8vZ9X8wK5xH2mN4pQ6rT7sU9vW0xY1");  // Placeholder - replace with real key
       const model = genAI.getGenerativeModel({
         model: "gemini-2.5-flash",
         systemInstruction: "You are the MandiConnect AI Assistant. You help farmers with crop health, market prices, and farming advice. Keep responses concise and professional."
@@ -208,7 +276,13 @@ export default function FarmerDashboard() {
           </div>
           <button
             className={`farmer-btn-add ${showAddForm ? 'cancel' : ''}`}
-            onClick={() => setShowAddForm(!showAddForm)}
+            onClick={() => {
+              if (showAddForm) {
+                handleCancelEdit();
+              } else {
+                setShowAddForm(true);
+              }
+            }}
           >
             {showAddForm ? (
               <><IconX size={18} /> Cancel</>
@@ -243,11 +317,11 @@ export default function FarmerDashboard() {
           </div>
         </div>
 
-        {/* Add Product Form */}
+        {/* Add/Edit Product Form */}
         {showAddForm && (
           <div className="farmer-add-card slide-down">
-            <h3><IconLeaf size={22} /> List a New Harvest</h3>
-            <form onSubmit={handleAddProduct} className="farmer-form">
+            <h3><IconLeaf size={22} /> {editingProduct ? 'Edit Product' : 'List a New Harvest'}</h3>
+            <form onSubmit={editingProduct ? handleUpdateProduct : handleAddProduct} className="farmer-form">
               <div className="farmer-form-grid">
                 <div className="farmer-field">
                   <label>Product Name</label>
@@ -296,7 +370,7 @@ export default function FarmerDashboard() {
                 </div>
               )}
               <button type="submit" className="farmer-btn-submit">
-                <IconRocket size={18} /> Publish Product
+                <IconRocket size={18} /> {editingProduct ? 'Update Product' : 'Publish Product'}
               </button>
             </form>
           </div>
@@ -318,22 +392,22 @@ export default function FarmerDashboard() {
                 <div key={product.id || index} className="farmer-product-card" style={{ animationDelay: `${index * 0.06}s` }}>
                   {/* Image */}
                   <div className="farmer-card-img-wrap">
-                    {product.image ? (
-                      <img src={product.image} alt={product.name} className="farmer-card-img" onError={handleImageError} loading="lazy" />
+                    {product.imageUrl ? (
+                      <img src={product.imageUrl} alt={product.productName} className="farmer-card-img" onError={handleImageError} loading="lazy" />
                     ) : (
                       <div className="farmer-card-img-placeholder">
                         <IconLeaf size={48} />
                       </div>
                     )}
-                    <div className="farmer-card-price">&#8377;{product.price}/kg</div>
+                    <div className="farmer-card-price">&#8377;{product.pricePerUnit}/{product.unit || 'kg'}</div>
                   </div>
 
                   {/* Body */}
                   <div className="farmer-card-body">
-                    <h4>{product.name}</h4>
-                    {product.harvestDate && (
+                    <h4>{product.productName}</h4>
+                    {product.createdAt && (
                       <p className="farmer-card-date">
-                        <IconCalendar size={15} /> Harvest: {new Date(product.harvestDate).toLocaleDateString()}
+                        <IconCalendar size={15} /> Listed: {new Date(product.createdAt).toLocaleDateString()}
                       </p>
                     )}
                     {product.farmerName && (
@@ -345,7 +419,9 @@ export default function FarmerDashboard() {
 
                   {/* Actions */}
                   <div className="farmer-card-actions">
-                    <button className="farmer-btn-edit"><IconEdit size={15} /> Edit</button>
+                    <button className="farmer-btn-edit" onClick={() => handleEditProduct(product)}>
+                      <IconEdit size={15} /> Edit
+                    </button>
                     <button className="farmer-btn-delete" onClick={() => handleDeleteProduct(product.id)}>
                       <IconTrash size={15} /> Remove
                     </button>
